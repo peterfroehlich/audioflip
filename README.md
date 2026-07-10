@@ -1,0 +1,72 @@
+# AudioFlip 🔃
+
+A tiny macOS menu bar app that flips your audio output between preconfigured devices with a single click.
+
+- **Left-click** the menu bar icon → flip to the next output device. The rotation glyph inverts (arrows ↔ filled tile with arrows knocked out) to show the current state.
+- **Right-click** (or ⌃-click) → menu with **Flip**, **Preferences…**, **Quit**.
+- **Preferences** → pick the devices to cycle between and toggle launch-at-login.
+
+Menu-bar only — no Dock icon.
+
+## Requirements
+
+- macOS 13 (Ventura) or later
+- Apple Silicon
+
+## Build
+
+```sh
+./build.sh
+```
+
+Produces `build/AudioFlip.app` (ad-hoc signed). To install:
+
+```sh
+cp -r build/AudioFlip.app /Applications/
+open /Applications/AudioFlip.app
+```
+
+> Launch-at-login works reliably only from a stable location such as `/Applications`.
+
+## Usage
+
+1. Right-click the 🔃 icon → **Preferences…**
+2. Pick at least two output devices (in the order you want to cycle through them).
+3. Optionally enable **Launch AudioFlip at login**.
+4. Left-click the icon to flip. Each click advances to the next available device and toggles the glyph.
+
+### When devices come and go
+
+AudioFlip resolves your configured devices to what's actually connected on every click:
+
+- **Nothing configured yet** (first run) → it prompts you and opens Preferences.
+- **All configured devices unplugged** → it beeps and does nothing.
+- **Only one configured device available** (e.g. notebook off its HDMI dock) → it switches to that device if you weren't already on it, otherwise beeps. No nagging dialog.
+- **Two or more available** → normal flip to the next one.
+
+## Design notes
+
+- **Devices are stored by UID**, not by CoreAudio device ID. IDs change across reboots and re-plugs; UIDs are stable, so your selection survives.
+- **Supports more than two devices.** The device list is ordered; flipping advances to the next connected device in that order. Preferences starts with two slots and has **Add Device** / **Remove Last**.
+- **State is derived, not counted.** The "current" device is found by reading the live default output on each click, not a stored counter — so unplugging and replugging can't desync the flip.
+- **Missing devices stay configured.** A device you selected while it was connected is never removed from your list when it's unplugged — Preferences keeps showing it by name as `… (unavailable)` (last-seen names are cached). It's simply skipped while disconnected and rejoins the cycle the moment it reappears.
+- **Launch-at-login** uses `SMAppService` (macOS 13+).
+
+## Project layout
+
+| Path | Role |
+|------|------|
+| `Sources/AudioFlip/main.swift` | Entry point; sets accessory (menu-bar-only) activation policy |
+| `Sources/AudioFlip/AppDelegate.swift` | Status item, click routing, flip logic, icon state |
+| `Sources/AudioFlip/MenuBarIcon.swift` | Draws the menu-bar rotation glyph (template image; normal + inverted/knockout states) |
+| `Sources/AudioFlip/AudioDeviceManager.swift` | CoreAudio: enumerate output devices, get/set default |
+| `Sources/AudioFlip/PreferencesWindowController.swift` | Device slot list + launch-at-login UI |
+| `Sources/AudioFlip/Settings.swift` | `UserDefaults` persistence (device UIDs, icon state) |
+| `Sources/AudioFlip/LoginItem.swift` | `SMAppService` launch-at-login toggle |
+| `Info.plist` | Bundle metadata (`LSUIElement`, icon, min OS) |
+| `scripts/generate_icon.swift` | Draws the rotation arrows on a gradient tile into an `.iconset` → `AppIcon.icns` |
+| `build.sh` | Builds icon, compiles release binary, assembles + signs `.app` |
+
+## License
+
+GPL-3.0 license

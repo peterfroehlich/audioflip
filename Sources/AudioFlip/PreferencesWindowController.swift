@@ -1,0 +1,190 @@
+import AppKit
+
+/// Preferences: an ordered list of output-device slots (2+ supported) plus a launch-at-login toggle.
+final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
+
+    private var devices: [AudioDevice] = []
+    private var slotPopups: [NSPopUpButton] = []
+
+    private let slotsStack = NSStackView()
+    private var loginCheckbox: NSButton!
+
+    init() {
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 380, height: 320),
+            styleMask: [.titled, .closable],
+            backing: .buffered,
+            defer: false)
+        window.title = "AudioFlip Preferences"
+        window.center()
+        super.init(window: window)
+        window.delegate = self
+        buildUI()
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) not used") }
+
+    // MARK: - Lifecycle
+
+    override func showWindow(_ sender: Any?) {
+        reloadDevices()
+        rebuildSlots()
+        loginCheckbox.state = LoginItem.isEnabled ? .on : .off
+        super.showWindow(sender)
+    }
+
+    // MARK: - UI construction
+
+    private func buildUI() {
+        guard let content = window?.contentView else { return }
+
+        let root = NSStackView()
+        root.orientation = .vertical
+        root.alignment = .leading
+        root.spacing = 12
+        root.translatesAutoresizingMaskIntoConstraints = false
+        content.addSubview(root)
+
+        NSLayoutConstraint.activate([
+            root.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 20),
+            root.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -20),
+            root.topAnchor.constraint(equalTo: content.topAnchor, constant: 20),
+            root.bottomAnchor.constraint(lessThanOrEqualTo: content.bottomAnchor, constant: -20),
+        ])
+
+        let heading = NSTextField(labelWithString: "Devices to flip between (in order):")
+        heading.font = .boldSystemFont(ofSize: 13)
+        root.addArrangedSubview(heading)
+
+        slotsStack.orientation = .vertical
+        slotsStack.alignment = .leading
+        slotsStack.spacing = 6
+        root.addArrangedSubview(slotsStack)
+
+        let slotButtons = NSStackView()
+        slotButtons.orientation = .horizontal
+        slotButtons.spacing = 8
+        let addButton = NSButton(title: "Add Device", target: self, action: #selector(addSlot))
+        let removeButton = NSButton(title: "Remove Last", target: self, action: #selector(removeSlot))
+        slotButtons.addArrangedSubview(addButton)
+        slotButtons.addArrangedSubview(removeButton)
+        root.addArrangedSubview(slotButtons)
+
+        let sep = NSBox()
+        sep.boxType = .separator
+        sep.translatesAutoresizingMaskIntoConstraints = false
+        root.addArrangedSubview(sep)
+        sep.widthAnchor.constraint(equalTo: root.widthAnchor).isActive = true
+
+        loginCheckbox = NSButton(
+            checkboxWithTitle: "Launch AudioFlip at login",
+            target: self, action: #selector(toggleLogin))
+        root.addArrangedSubview(loginCheckbox)
+    }
+
+    // MARK: - Slots
+
+    private func reloadDevices() {
+        // Sort the picker menu alphabetically for easy scanning. This is display-only —
+        // the flip cycle order is the slot order in Settings.deviceUIDs, unaffected.
+        devices = AudioDeviceManager.outputDevices()
+            .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        // Remember names of currently-connected devices so missing ones still display by name.
+        var names = Settings.deviceNames
+        for device in devices { names[device.uid] = device.name }
+        Settings.deviceNames = names
+    }
+
+    /// Rebuild slot popups from persisted UIDs (minimum two slots).
+    private func rebuildSlots() {
+        slotPopups.forEach { $0.removeFromSuperview() }
+        slotPopups.removeAll()
+        slotsStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
+
+        var uids = Settings.deviceUIDs
+        while uids.count < 2 { uids.append("") }
+
+        for (index, uid) in uids.enumerated() {
+            let row = NSStackView()
+            row.orientation = .horizontal
+            row.spacing = 8
+
+            let label = NSTextField(labelWithString: "\(index + 1).")
+            label.widthAnchor.constraint(equalToConstant: 20).isActive = true
+            row.addArrangedSubview(label)
+
+            let popup = NSPopUpButton()
+            popup.addItem(withTitle: "— none —")
+            for device in devices {
+                popup.addItem(withTitle: device.name)
+                popup.lastItem?.representedObject = device.uid
+            }
+            // Select persisted device; keep a placeholder if it is unplugged.
+            if let matchIndex = devices.firstIndex(where: { $0.uid == uid }) {
+                popup.selectItem(at: matchIndex + 1)
+            } else if !uid.isEmpty {
+                // Device is configured but not currently connected — keep it in the list by name.
+                let known = Settings.deviceNames[uid]
+                let title = known.map { "\($0) (unavailable)" } ?? "(unavailable)"
+                popup.addItem(withTitle: title)
+                popup.lastItem?.representedObject = uid
+                popup.selectItem(at: popup.numberOfItems - 1)
+            } else {
+                popup.selectItem(at: 0)
+            }
+            popup.target = self
+            popup.action = #selector(slotChanged)
+            popup.widthAnchor.constraint(greaterThanOrEqualToConstant: 260).isActive = true
+            row.addArrangedSubview(popup)
+
+            slotPopups.append(popup)
+            slotsStack.addArrangedSubview(row)
+        }
+    }
+
+    @objc private func addSlot() {
+        var uids = currentUIDs(includingEmpty: true)
+        uids.append("")
+        Settings.deviceUIDs = uids
+        rebuildSlots()
+    }
+
+    @objc private func removeSlot() {
+        guard slotPopups.count > 2 else { return } // keep at least two
+        var uids = currentUIDs(includingEmpty: true)
+        uids.removeLast()
+        Settings.deviceUIDs = uids
+        clampCurrentIndex(count: uids.count)
+        rebuildSlots()
+    }
+
+    @objc private func slotChanged() {
+        let uids = currentUIDs(includingEmpty: false)
+        Settings.deviceUIDs = uids
+        clampCurrentIndex(count: uids.count)
+    }
+
+    @objc private func toggleLogin() {
+        let wanted = loginCheckbox.state == .on
+        if !LoginItem.setEnabled(wanted) {
+            // Revert checkbox if the OS rejected the change.
+            loginCheckbox.state = LoginItem.isEnabled ? .on : .off
+        }
+    }
+
+    // MARK: - Helpers
+
+    /// Collect UIDs from current popups. `includingEmpty` keeps blank slots as "".
+    private func currentUIDs(includingEmpty: Bool) -> [String] {
+        let raw = slotPopups.map { $0.selectedItem?.representedObject as? String ?? "" }
+        return includingEmpty ? raw : raw.filter { !$0.isEmpty }
+    }
+
+    private func clampCurrentIndex(count: Int) {
+        if count == 0 {
+            Settings.currentIndex = 0
+        } else if Settings.currentIndex >= count {
+            Settings.currentIndex = count - 1
+        }
+    }
+}
