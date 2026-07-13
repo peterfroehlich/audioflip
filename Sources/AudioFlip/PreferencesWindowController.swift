@@ -3,8 +3,12 @@ import AppKit
 /// Preferences: an ordered list of output-device slots (2+ supported) plus a launch-at-login toggle.
 final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
 
+    /// Invoked when the Flip button is pressed. Set by the owner (AppDelegate).
+    var onFlip: (() -> Void)?
+
     private var devices: [AudioDevice] = []
     private var slotPopups: [NSPopUpButton] = []
+    private var slotIndicators: [NSTextField] = []
 
     private let slotsStack = NSStackView()
     private var loginCheckbox: NSButton!
@@ -66,8 +70,10 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
         slotButtons.spacing = 8
         let addButton = NSButton(title: "Add Device", target: self, action: #selector(addSlot))
         let removeButton = NSButton(title: "Remove Last", target: self, action: #selector(removeSlot))
+        let flipButton = NSButton(title: "Flip", target: self, action: #selector(flipPressed))
         slotButtons.addArrangedSubview(addButton)
         slotButtons.addArrangedSubview(removeButton)
+        slotButtons.addArrangedSubview(flipButton)
         root.addArrangedSubview(slotButtons)
 
         let sep = NSBox()
@@ -99,6 +105,7 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
     private func rebuildSlots() {
         slotPopups.forEach { $0.removeFromSuperview() }
         slotPopups.removeAll()
+        slotIndicators.removeAll()
         slotsStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
 
         var uids = Settings.deviceUIDs
@@ -137,8 +144,36 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
             popup.widthAnchor.constraint(greaterThanOrEqualToConstant: 260).isActive = true
             row.addArrangedSubview(popup)
 
+            // Indicator marking the slot whose device is the current default output.
+            let indicator = NSTextField(labelWithString: "🔊")
+            indicator.toolTip = "Currently active output device"
+            indicator.widthAnchor.constraint(equalToConstant: 20).isActive = true
+            row.addArrangedSubview(indicator)
+
             slotPopups.append(popup)
+            slotIndicators.append(indicator)
             slotsStack.addArrangedSubview(row)
+        }
+
+        updateIndicators()
+    }
+
+    /// Refresh the active-device marker from outside (e.g. after a flip). No-op if window hidden.
+    func refreshActiveIndicator() {
+        guard window?.isVisible == true, !slotPopups.isEmpty else { return }
+        updateIndicators()
+    }
+
+    /// Show the 🔊 marker on the slot matching the current default output device.
+    private func updateIndicators() {
+        var activeUID: String? = nil
+        if let defaultID = AudioDeviceManager.defaultOutputDevice() {
+            activeUID = devices.first { $0.id == defaultID }?.uid
+        }
+        for (index, popup) in slotPopups.enumerated() {
+            let uid = popup.selectedItem?.representedObject as? String ?? ""
+            let isActive = !uid.isEmpty && uid == activeUID
+            slotIndicators[index].isHidden = !isActive
         }
     }
 
@@ -162,6 +197,11 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
         let uids = currentUIDs(includingEmpty: false)
         Settings.deviceUIDs = uids
         clampCurrentIndex(count: uids.count)
+        updateIndicators()
+    }
+
+    @objc private func flipPressed() {
+        onFlip?()
     }
 
     @objc private func toggleLogin() {

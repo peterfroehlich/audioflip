@@ -83,12 +83,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if AudioDeviceManager.setDefaultOutputDevice(live[nextIndex].id) {
             Settings.iconFlipped.toggle()
             updateIcon()
+            prefsController?.refreshActiveIndicator()
         }
     }
 
     @objc private func openPreferences() {
         if prefsController == nil {
             prefsController = PreferencesWindowController()
+            prefsController?.onFlip = { [weak self] in self?.flip() }
         }
         NSApp.activate(ignoringOtherApps: true)
         prefsController?.showWindow(nil)
