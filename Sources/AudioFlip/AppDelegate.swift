@@ -3,8 +3,12 @@ import AppKit
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusItem: NSStatusItem!
     private var prefsController: PreferencesWindowController?
+    private let hotKeyManager = HotKeyManager()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        hotKeyManager.onHotKey = { [weak self] in self?.flip() }
+        applyHotKey(Settings.hotKey)
+
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         if let button = statusItem.button {
             button.action = #selector(handleClick(_:))
@@ -91,6 +95,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if prefsController == nil {
             prefsController = PreferencesWindowController()
             prefsController?.onFlip = { [weak self] in self?.flip() }
+            prefsController?.onHotKeyChange = { [weak self] hotKey in
+                guard let self else { return }
+                if !self.applyHotKey(hotKey), hotKey != nil {
+                    // OS rejected the combo (already claimed). Undo the save and tell the user.
+                    Settings.hotKey = nil
+                    self.prefsController?.clearShortcutUI()
+                    self.notifyHotKeyRejected()
+                }
+            }
         }
         NSApp.activate(ignoringOtherApps: true)
         prefsController?.showWindow(nil)
@@ -99,6 +112,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func quit() {
         NSApp.terminate(nil)
+    }
+
+    @discardableResult
+    private func applyHotKey(_ hotKey: Settings.HotKey?) -> Bool {
+        hotKeyManager.register(keyCode: hotKey?.keyCode, modifiers: hotKey?.modifiers ?? [])
+    }
+
+    private func notifyHotKeyRejected() {
+        NSSound.beep()
+        let alert = NSAlert()
+        alert.messageText = "Shortcut unavailable"
+        alert.informativeText = "That key combination is already in use by another app or the system. Try a different one."
+        alert.alertStyle = .warning
+        alert.runModal()
     }
 
     // MARK: - Icon

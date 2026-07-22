@@ -6,16 +6,20 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
     /// Invoked when the Flip button is pressed. Set by the owner (AppDelegate).
     var onFlip: (() -> Void)?
 
+    /// Invoked when the global shortcut changes (nil == cleared). Set by AppDelegate.
+    var onHotKeyChange: ((Settings.HotKey?) -> Void)?
+
     private var devices: [AudioDevice] = []
     private var slotPopups: [NSPopUpButton] = []
     private var slotIndicators: [NSTextField] = []
 
     private let slotsStack = NSStackView()
     private var loginCheckbox: NSButton!
+    private var shortcutRecorder: ShortcutRecorderButton!
 
     init() {
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 380, height: 320),
+            contentRect: NSRect(x: 0, y: 0, width: 380, height: 380),
             styleMask: [.titled, .closable],
             backing: .buffered,
             defer: false)
@@ -82,10 +86,42 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
         root.addArrangedSubview(sep)
         sep.widthAnchor.constraint(equalTo: root.widthAnchor).isActive = true
 
+        let shortcutRow = NSStackView()
+        shortcutRow.orientation = .horizontal
+        shortcutRow.spacing = 8
+        let shortcutLabel = NSTextField(labelWithString: "Flip shortcut:")
+        shortcutRecorder = ShortcutRecorderButton(hotKey: Settings.hotKey)
+        shortcutRecorder.onChange = { [weak self] hotKey in
+            Settings.hotKey = hotKey
+            self?.onHotKeyChange?(hotKey)
+        }
+        let clearButton = NSButton(title: "Clear", target: self, action: #selector(clearShortcut))
+        shortcutRow.addArrangedSubview(shortcutLabel)
+        shortcutRow.addArrangedSubview(shortcutRecorder)
+        shortcutRow.addArrangedSubview(clearButton)
+        root.addArrangedSubview(shortcutRow)
+
+        let sep2 = NSBox()
+        sep2.boxType = .separator
+        sep2.translatesAutoresizingMaskIntoConstraints = false
+        root.addArrangedSubview(sep2)
+        sep2.widthAnchor.constraint(equalTo: root.widthAnchor).isActive = true
+
         loginCheckbox = NSButton(
             checkboxWithTitle: "Launch AudioFlip at login",
             target: self, action: #selector(toggleLogin))
         root.addArrangedSubview(loginCheckbox)
+    }
+
+    @objc private func clearShortcut() {
+        Settings.hotKey = nil
+        shortcutRecorder.clear()
+        onHotKeyChange?(nil)
+    }
+
+    /// Reset the recorder display without firing callbacks (used when a combo is rejected).
+    func clearShortcutUI() {
+        shortcutRecorder.clear()
     }
 
     // MARK: - Slots
