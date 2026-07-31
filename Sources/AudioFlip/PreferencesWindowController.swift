@@ -111,6 +111,12 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
             checkboxWithTitle: "Launch AudioFlip at login",
             target: self, action: #selector(toggleLogin))
         root.addArrangedSubview(loginCheckbox)
+
+        let version = NSTextField(labelWithString: "AudioFlip \(AppInfo.displayVersion)")
+        version.font = .systemFont(ofSize: 11)
+        version.textColor = .secondaryLabelColor
+        version.isSelectable = true // so the version can be copied into a bug report
+        root.addArrangedSubview(version)
     }
 
     @objc private func clearShortcut() {
