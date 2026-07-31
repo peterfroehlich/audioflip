@@ -1,0 +1,89 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to build, e.g. 1.2.0 (produces a draft release)"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    # arm64 runner — AudioFlip targets Apple Silicon
+    runs-on: macos-15
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Show toolchain
+        run: swift --version
+
+      - name: Derive version
+        id: version
+        run: |
+          if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
+            VERSION="${{ inputs.version }}"
+          else
+            VERSION="${GITHUB_REF_NAME}"
+          fi
+          VERSION="${VERSION#v}"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+
+      - name: Stamp version into Info.plist
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString ${VERSION}" Info.plist
+          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${GITHUB_RUN_NUMBER}" Info.plist
+
+      - name: Build app bundle
+        run: ./build.sh
+
+      - name: Verify signature
+        run: codesign --verify --strict --verbose=2 build/AudioFlip.app
+
+      - name: Package
+        id: package
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          ZIP="AudioFlip-${VERSION}-arm64.zip"
+          # ditto (not zip) so the bundle's symlinks and code signature survive
+          ditto -c -k --keepParent build/AudioFlip.app "${ZIP}"
+          shasum -a 256 "${ZIP}" > "${ZIP}.sha256"
+          echo "zip=${ZIP}" >> "$GITHUB_OUTPUT"
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: AudioFlip-${{ steps.version.outputs.version }}-arm64
+          path: |
+            ${{ steps.package.outputs.zip }}
+            ${{ steps.package.outputs.zip }}.sha256
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+          ZIP: ${{ steps.package.outputs.zip }}
+        run: |
+          if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
+            TAG="v${VERSION}"
+            DRAFT="--draft"
+          else
+            TAG="${GITHUB_REF_NAME}"
+            DRAFT=""
+          fi
+
+          gh release create "${TAG}" \
+            --title "AudioFlip ${VERSION}" \
+            --notes-file .github/release-notes.md \
+            --generate-notes \
+            ${DRAFT} \
+            "${ZIP}" "${ZIP}.sha256"
