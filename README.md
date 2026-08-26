@@ -3,6 +3,7 @@
 A tiny macOS menu bar app that flips your audio output between preconfigured devices with a single click.
 
 - **Left-click** the menu bar icon → flip to the next output device. The rotation glyph inverts (arrows ↔ filled tile with arrows knocked out) to show the current state.
+- **Hover** the icon → tooltip with the name of the current output device.
 - **Right-click** (or ⌃-click) → menu with **Flip**, **Preferences…**, **Quit**.
 - **Keyboard shortcut** → set a system-wide hotkey in Preferences and flip from anywhere, without touching the menu bar.
 - **Preferences** → pick the devices to cycle between, set the flip shortcut, toggle launch-at-login, and read the installed version at the bottom.

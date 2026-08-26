@@ -16,6 +16,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             button.sendAction(on: [.leftMouseUp, .rightMouseUp])
         }
         updateIcon()
+        updateTooltip()
+        AudioDeviceManager.observeDefaultOutputDevice { [weak self] in self?.updateTooltip() }
     }
 
     // MARK: - Click routing
@@ -133,6 +135,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func updateIcon() {
         // Default = arrows on transparent; flipped = filled tile with arrows knocked out.
         statusItem.button?.image = MenuBarIcon.image(inverted: Settings.iconFlipped)
+    }
+
+    private func updateTooltip() {
+        let name = AudioDeviceManager.defaultOutputDeviceName() ?? "Unknown"
+        statusItem.button?.toolTip = "Output: \(name)"
     }
 
     private func notifyNeedsSetup() {

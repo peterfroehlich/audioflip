@@ -71,6 +71,29 @@ enum AudioDeviceManager {
         outputDevices().first { $0.uid == uid }
     }
 
+    /// Display name of the device audio currently plays to.
+    static func defaultOutputDeviceName() -> String? {
+        guard let id = defaultOutputDevice() else { return nil }
+        return name(for: id)
+    }
+
+    // MARK: - Change notifications
+
+    private static var defaultOutputListener: AudioObjectPropertyListenerBlock?
+
+    /// Call `handler` on the main queue whenever the default output device changes,
+    /// including changes made outside this app (Sound settings, Control Center, unplug).
+    static func observeDefaultOutputDevice(_ handler: @escaping () -> Void) {
+        var address = AudioObjectPropertyAddress(
+            mSelector: kAudioHardwarePropertyDefaultOutputDevice,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain)
+        let block: AudioObjectPropertyListenerBlock = { _, _ in handler() }
+        defaultOutputListener = block
+        AudioObjectAddPropertyListenerBlock(
+            AudioObjectID(kAudioObjectSystemObject), &address, DispatchQueue.main, block)
+    }
+
     // MARK: - Per-device properties
 
     private static func hasOutputStreams(_ id: AudioDeviceID) -> Bool {
