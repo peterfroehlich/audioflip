@@ -37,8 +37,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func showMenu() {
         let menu = NSMenu()
-        menu.addItem(withTitle: "Flip", action: #selector(flipAction), keyEquivalent: "")
-            .target = self
+        menu.autoenablesItems = false
+        let devices = AudioDeviceManager.outputDevices()
+        let current = AudioDeviceManager.defaultOutputDevice()
+        let names = Settings.deviceNames
+        var seen = Set<String>()
+        for uid in Settings.deviceUIDs where !uid.isEmpty && seen.insert(uid).inserted {
+            let device = devices.first { $0.uid == uid }
+            let name = device?.name ?? names[uid] ?? "Unknown device"
+            let item = menu.addItem(
+                withTitle: device == nil ? "\(name) (unavailable)" : name,
+                action: #selector(selectOutput(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = uid
+            item.isEnabled = device != nil
+            item.state = device != nil && device?.id == current ? .on : .off
+        }
+        if seen.isEmpty {
+            let item = menu.addItem(withTitle: "No devices configured", action: nil, keyEquivalent: "")
+            item.isEnabled = false
+        }
+        menu.addItem(.separator())
         menu.addItem(withTitle: "Preferences…", action: #selector(openPreferences), keyEquivalent: ",")
             .target = self
         menu.addItem(.separator())
@@ -52,7 +71,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     // MARK: - Actions
 
-    @objc private func flipAction() { flip() }
+    @objc private func selectOutput(_ sender: NSMenuItem) {
+        guard let uid = sender.representedObject as? String,
+              let device = AudioDeviceManager.device(forUID: uid) else {
+            NSSound.beep()
+            return
+        }
+        guard device.id != AudioDeviceManager.defaultOutputDevice() else { return }
+        switchOutput(to: device)
+    }
 
     private func flip() {
         let uids = Settings.deviceUIDs
@@ -89,11 +116,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             nextIndex = 0
         }
 
-        if AudioDeviceManager.setDefaultOutputDevice(live[nextIndex].id) {
+        switchOutput(to: live[nextIndex])
+    }
+
+    private func switchOutput(to device: AudioDevice) {
+        if AudioDeviceManager.setDefaultOutputDevice(device.id) {
             Settings.iconFlipped.toggle()
             updateIcon()
+            updateTooltip()
             prefsController?.refreshActiveIndicator()
-            showToast(live[nextIndex].name)
+            showToast(device.name)
         }
     }
 
