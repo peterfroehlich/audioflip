@@ -4,6 +4,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusItem: NSStatusItem!
     private var prefsController: PreferencesWindowController?
     private let hotKeyManager = HotKeyManager()
+    private let toast = NSPopover()
+    private let toastLabel = NSTextField(labelWithString: "")
+    private var toastClose: DispatchWorkItem?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         hotKeyManager.onHotKey = { [weak self] in self?.flip() }
@@ -90,6 +93,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             Settings.iconFlipped.toggle()
             updateIcon()
             prefsController?.refreshActiveIndicator()
+            showToast(live[nextIndex].name)
         }
     }
 
@@ -140,6 +144,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func updateTooltip() {
         let name = AudioDeviceManager.defaultOutputDeviceName() ?? "Unknown"
         statusItem.button?.toolTip = "Output: \(name)"
+    }
+
+    // MARK: - Toast
+
+    private func showToast(_ text: String) {
+        guard let button = statusItem.button else { return }
+        if toast.contentViewController == nil {
+            toastLabel.font = .systemFont(ofSize: NSFont.systemFontSize, weight: .medium)
+            toastLabel.translatesAutoresizingMaskIntoConstraints = false
+            let content = NSViewController()
+            content.view = NSView()
+            content.view.addSubview(toastLabel)
+            NSLayoutConstraint.activate([
+                toastLabel.topAnchor.constraint(equalTo: content.view.topAnchor, constant: 10),
+                toastLabel.bottomAnchor.constraint(equalTo: content.view.bottomAnchor, constant: -10),
+                toastLabel.leadingAnchor.constraint(equalTo: content.view.leadingAnchor, constant: 14),
+                toastLabel.trailingAnchor.constraint(equalTo: content.view.trailingAnchor, constant: -14),
+            ])
+            toast.contentViewController = content
+            toast.behavior = .applicationDefined
+        }
+        toastLabel.stringValue = text
+        toast.contentSize = toast.contentViewController!.view.fittingSize
+        if !toast.isShown {
+            toast.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+        }
+
+        toastClose?.cancel()
+        let close = DispatchWorkItem { [weak self] in self?.toast.close() }
+        toastClose = close
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5, execute: close)
     }
 
     private func notifyNeedsSetup() {
